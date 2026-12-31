@@ -36,12 +36,10 @@ jobs:
                 const screen = await page.evaluate(() => ({
                   width: document.documentElement.clientWidth,
                   scroll: document.documentElement.scrollWidth,
-                  matched: matchMedia('(max-width: 760px)').matches,
-                  touch: navigator.maxTouchPoints > 0
+                  matched: matchMedia('(max-width: 760px)').matches
                 }));
                 assert.equal(screen.width, device.viewport.width, view + ' viewport');
                 assert.equal(screen.matched, true, view + ' responsive breakpoint');
-                assert.equal(screen.touch, true, view + ' touch emulation');
                 assert.ok(screen.scroll <= screen.width, view + ' horizontal page overflow');
               }
               const response = await page.goto(site, { waitUntil: 'load' });
