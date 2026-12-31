@@ -1,0 +1,92 @@
+name: CPP Studio mobile verification
+on:
+  push:
+    branches: [cpp-studio-mobile-qa]
+permissions: {}
+jobs:
+  mobile:
+    name: Mobile Pages smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install mobile browser engines
+        run: |
+          npm install --no-audit --no-fund --no-save playwright
+          npx playwright install --with-deps chromium webkit
+      - name: Verify the deployed dashboard
+        shell: bash
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { chromium, devices, webkit } = require('playwright');
+          const site = 'https://sung121722.github.io/cpp-studio/';
+          async function verify(engine, name) {
+            const browser = await engine.launch();
+            try {
+              const device = devices[name];
+              const page = await browser.newPage(device);
+              const errors = [];
+              const failed = [];
+              page.on('pageerror', error => errors.push(error.message));
+              page.on('response', response => {
+                if (response.url().startsWith(site) && response.status() >= 400 &&
+                    !response.url().endsWith('/favicon.ico')) failed.push(response.url());
+              });
+              async function fitMobile(view) {
+                const screen = await page.evaluate(() => ({
+                  width: document.documentElement.clientWidth,
+                  scroll: document.documentElement.scrollWidth,
+                  matched: matchMedia('(max-width: 760px)').matches,
+                  touch: navigator.maxTouchPoints > 0
+                }));
+                assert.equal(screen.width, device.viewport.width, view + ' viewport');
+                assert.equal(screen.matched, true, view + ' responsive breakpoint');
+                assert.equal(screen.touch, true, view + ' touch emulation');
+                assert.ok(screen.scroll <= screen.width, view + ' horizontal page overflow');
+              }
+              const response = await page.goto(site, { waitUntil: 'load' });
+              assert.equal(response.status(), 200);
+              await page.getByRole('heading', { name: '제작 대시보드' }).waitFor();
+              assert.ok((await page.request.get(site + 'assets/coast.webp')).ok());
+              await fitMobile('dashboard');
+              await page.getByRole('button', { name: '새 프로젝트' }).tap();
+              await page.getByLabel('프로젝트 이름').fill('모바일 확인');
+              await page.getByLabel('제작 예산(크레딧)').fill('2000');
+              await page.getByLabel('컷당 예상 크레딧').fill('250');
+              await page.getByRole('button', { name: '저장', exact: true }).tap();
+              await page.getByRole('heading', { name: '모바일 확인' }).waitFor();
+              await page.getByRole('button', { name: '컷 추가' }).tap();
+              await page.getByLabel('장면 이름').fill('등대 컷 확인');
+              await page.getByLabel('제작 상태').selectOption('approved');
+              await page.getByRole('button', { name: '저장', exact: true }).tap();
+              await page.locator('nav a[href="#shots"]').tap();
+              await page.getByText('등대 컷 확인', { exact: true }).waitFor();
+              await fitMobile('shots');
+              await page.locator('nav a[href="#credits"]').tap();
+              await page.getByRole('button', { name: '사용 기록 추가' }).tap();
+              await page.getByRole('button', { name: '저장', exact: true }).tap();
+              await page.getByText('1,750', { exact: true }).waitFor();
+              await fitMobile('credits');
+              await page.locator('nav a[href="#submission"]').tap();
+              await page.getByRole('checkbox', { name: /공모 공고 확인/ }).check();
+              await page.reload({ waitUntil: 'load' });
+              assert.ok(await page.getByRole('checkbox', { name: /공모 공고 확인/ }).isChecked());
+              await fitMobile('submission');
+              await page.locator('nav a[href="#shots"]').tap();
+              await page.getByText('등대 컷 확인', { exact: true }).waitFor();
+              assert.deepEqual(errors, []);
+              assert.deepEqual(failed, []);
+              console.log('PASS ' + name + ' ' + device.viewport.width +
+                'px: published assets, touch navigation, four layouts, shot creation, credit totals, and persistence.');
+            } finally {
+              await browser.close();
+            }
+          }
+          (async () => {
+            await verify(chromium, 'Pixel 7');
+            await verify(webkit, 'iPhone 13');
+          })().catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          JS
